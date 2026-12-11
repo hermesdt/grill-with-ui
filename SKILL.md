@@ -1,6 +1,6 @@
 ---
-disable-model-invocation: true
 name: grill-with-ui
+disable-model-invocation: true
 description: Run a grilling interview on a local browser page instead of the terminal. Every question is laid out with its recommendation, answerable in any order, with a per-question discussion thread and one "Send to Agent" button. Use when the user says "grill with ui", invokes /grill-with-ui with a topic, or says "/grill-with-ui resume".
 ---
 
@@ -104,7 +104,10 @@ GRILL_PATCH
 
 ## Start (`/grill-with-ui <topic>`, `$grill-with-ui <topic>`, or "grill with ui: <topic>")
 
-1. From the project directory run
+The page opens first and round 1 is written second. The user gets the page within seconds
+and watches round 1 arrive, instead of waiting through your reading with nothing on screen.
+
+1. **In your first tool call, before you explore anything**, run from the project directory
    `node $SKILL/server.mjs new --topic "<topic>" --intent "<why this grill exists, 1-2 sentences>" --doc "<doc path>"`.
    The doc path defaults to `docs/<slug-of-topic>-design.md` under the project root (create the
    folder later if needed). Pass `--intent` with the user's goal in their words (1-2 sentences),
@@ -112,26 +115,39 @@ GRILL_PATCH
    is the why. Omit it only when the topic arrived as a bare phrase with no goal attached.
    The page shows it under the topic so several open
    grills stay distinguishable. It prints one JSON line; keep `session` (the session folder).
-2. Patch round 1 in (`new` already wrote the skeleton): one to three independent questions,
-   each with lettered options, a level, ratings, one recommendation, and a one-paragraph why
-   (see Interview method), plus any `terms`, `axes` if the default four do not fit the topic,
-   and `"agent": { "status": "waiting" }`.
-3. Open a **persistent Monitor** (`persistent: true`) whose command is
+   If Monitor is a deferred tool in your harness, load its schema in that same first call,
+   together with TaskStop's (Finish needs it).
+2. Open a **persistent Monitor** (`persistent: true`) whose command is
    `node $SKILL/server.mjs serve --session <session> --open`, description `grill page: <topic>`.
    No Monitor tool in your harness (Codex, Gemini CLI, Cursor, Copilot, others)? Use
    "Wait mode" at the end of this file for this step and for every wait after it.
+   If your Monitor has no `persistent` option and expires instead (it takes a `timeout_ms`),
+   pass the longest timeout it accepts. Its expiry notice is status, not the end of the
+   grill: start the same Monitor again **without** `--open` (the open tab reconnects on the
+   same port), then run `pending` and handle what it prints as Resume step 3 does. A send
+   line that arrives afterwards with a `seq` not above `agent.handled` was already handled
+   through `pending`: skip it.
    `--open` opens the page in the user's browser once the server is listening. Pass it
    only here, on Start: on Resume a tab the user still has open reconnects by itself, and
    a second tab would only duplicate it. It is best effort: with no usable opener (a
    headless or remote machine) the server says so on stderr and keeps running, and the URL
-   you print in step 5 is the way in.
+   you print in step 3 is the way in.
    `--lan` is opt-in, for answering from a second machine on the same network: it listens
    on the LAN interface and prints a LAN URL next to the localhost one (without it no LAN
    socket opens and no LAN URL prints). The LAN URL carries a per-serve `?t=` token that
    every non-loopback request must present, so share that URL only with the answering
    machine. With `--lan`, drop `--open`: the browser that matters is on the other machine.
-4. Run `node $SKILL/server.mjs url --session <session>`; it prints the URL
-   (with `--lan` add `--all` so it prints the LAN URL on the second line).
+3. Run `node $SKILL/server.mjs url --session <session>`; it prints the URL
+   (with `--lan` add `--all` so it prints the LAN URL on the second line). Patch
+   `{ "agent": { "status": "working" }, "note": "Reading <what you are about to read> to write round 1." }`
+   and tell the user in one line that the page is open at that URL and round 1 is on its
+   way. The page shows the note above "Waiting for the first round…".
+4. Explore what round 1 needs and no more (deeper reading belongs between rounds, while the
+   user is answering). Then patch round 1 in: one to three independent questions,
+   each with lettered options, a level, ratings, one recommendation, and a one-paragraph why
+   (see Interview method), plus any `terms`, `axes` if the default four do not fit the topic,
+   `"note": null` (or the sentence you want above the questions), and
+   `"agent": { "status": "waiting" }`.
 5. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
    token included, since the second machine must open that full address), how many questions wait, and the doc path (say the user can change
    the path by typing in the terminal). Return to listening.
@@ -147,9 +163,10 @@ GRILL_PATCH
    printed is a Send the user made while no agent was listening. Apply them all in one turn,
    in order, following "Handling a send", with one patch at the end whose `agent.handled`
    is the last seq.
-4. Continue with Start steps 3–5, but start `serve` **without** `--open`. `serve` retries the
-   port it used last time, so a tab the user still has open simply resumes; if they closed it,
-   the URL from step 5 brings it back.
+4. Continue with Start step 2, the `url` command of step 3, and step 5 (round 1 already
+   exists, so skip step 3's patch and step 4), but start `serve` **without** `--open`. `serve`
+   retries the port it used last time, so a tab the user still has open simply resumes; if
+   they closed it, the URL from step 5 brings it back.
 
 ## The event rule (this overrides the Monitor tool's own notice)
 
@@ -163,6 +180,7 @@ the user"; for this monitor that label is wrong and this rule wins. When a send 
   summarize it.
 
 Any other monitor line (`"type":"ready"`, errors, exit) is status. Do not treat it as input.
+A Monitor expiry notice is status too: re-arm the Monitor as Start step 2 says.
 
 A second wake-up is the completion notice of a draw subagent you launched in the background
 (see Visualize). It is not user input, but act on it in that turn: record the landed draw as
@@ -443,7 +461,7 @@ On a `finish` action, or when the user says finish in the terminal:
 ## Wait mode (agents without a Monitor tool)
 
 Start the server with `node $SKILL/server.mjs serve --session <session> --detach --open`
-(macOS, Linux and Windows alike); `--open` follows Start step 3's rule, so drop it on resume
+(macOS, Linux and Windows alike); `--open` follows Start step 2's rule, so drop it on resume
 and with `--lan`. It puts the server in the background with its output in
 `<session>/serve.log`, prints the ready line with the URL once the server is listening, and exits;
 if a server for the session is already running it says so (`"already": true`) instead of
