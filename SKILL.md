@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: grill-with-ui
 description: Run a grilling interview on a local browser page instead of the terminal. Every question is laid out with its recommendation, answerable in any order, with a per-question discussion thread and one "Send to Agent" button. Use when the user says "grill with ui", invokes /grill-with-ui with a topic, or says "/grill-with-ui resume".
 ---
